@@ -164,3 +164,13 @@ output "database_secret_arn" {
   value     = module.rds.master_secret_arn
   sensitive = true
 }
+
+output "grafana_url" {
+  description = "Grafana local URL"
+  value       = module.monitoring.grafana_url
+}
+
+output "monitoring_status" {
+  description = "Monitoring Helm release status"
+  value       = module.monitoring.status
+}

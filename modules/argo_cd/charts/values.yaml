@@ -1,7 +1,7 @@
 repository:
   name: goit-devops-gitops
   url: https://github.com/osovetovs/goit-devops-gitops.git
-  revision: main
+  revision: final-project
 
 application:
   name: django-app

@@ -54,3 +54,5 @@ ingress:
   pathType: Prefix
   tls: false
   clusterIssuer: letsencrypt-prod
+
+rdsSecret: django-final-db

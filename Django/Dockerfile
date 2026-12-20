@@ -15,7 +15,7 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
 COPY --chown=django:django manage.py .
-COPY --chown=django:django config/ ./config/
+COPY --chown=django:django app/config/ ./config/
 
 USER django
 

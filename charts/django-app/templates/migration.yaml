@@ -30,6 +30,8 @@ spec:
                 name: {{ .Release.Name }}-config
             - secretRef:
                 name: {{ .Values.existingSecret }}
+            - secretRef:
+                name: {{ .Values.rdsSecret }}
           resources:
             requests:
               cpu: 50m

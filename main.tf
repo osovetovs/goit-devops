@@ -114,7 +114,7 @@ module "argo_cd" {
   namespace       = "argocd"
   chart_version   = "10.20.12"
   repo_url        = "https://github.com/osovetovs/goit-devops-gitops.git"
-  target_revision = "main"
+  target_revision = "final-project"
 
   depends_on = [module.eks]
 }
@@ -143,10 +143,20 @@ module "rds" {
   subnet_ids                = module.vpc.private_subnet_ids
   allowed_security_group_id = module.eks.cluster_security_group_id
 
-  deletion_protection = false
+  backup_retention_period = 1
+  deletion_protection     = false
 
   tags = {
     Project = "GoIT-DevOps"
     Lesson  = "DB-Module"
   }
+}
+
+module "monitoring" {
+  source = "./modules/monitoring"
+
+  namespace     = "monitoring"
+  chart_version = trimspace(file("${path.module}/modules/monitoring/version.txt"))
+
+  depends_on = [module.eks]
 }

@@ -61,14 +61,14 @@ def dashboard(request):
     </head>
     <body>
         <main>
-            <small>GOIT / DEVOPS / LESSON 07</small>
-            <h1>Kubernetes Dashboard</h1>
-            <p>Django running on Kubernetes</p>
+            <small>GOIT / DEVOPS / FINAL PROJECT</small>
+            <h1>DevOps Dashboard</h1>
+            <p>Amazon EKS · PostgreSQL RDS · GitOps</p>
             <section>Django <strong>{django.get_version()}</strong></section>
             <section>PostgreSQL <strong style="color:{color}">{status}</strong></section>
             <section>Database <strong>{database}</strong></section>
             <section>Database version <strong>{" ".join(version.split()[:2])}</strong></section>
-            <footer>Oleg Sovetovs · Helm Homework</footer>
+            <footer>Oleg Sovetovs · AWS DevOps Final Project</footer>
         </main>
     </body>
     </html>

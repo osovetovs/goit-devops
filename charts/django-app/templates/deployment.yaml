@@ -52,6 +52,8 @@ spec:
                 name: {{ .Release.Name }}-config
             - secretRef:
                 name: {{ .Values.existingSecret }}
+            - secretRef:
+                name: {{ .Values.rdsSecret }}
           resources:
             {{- toYaml .Values.resources | nindent 12 }}
           startupProbe:

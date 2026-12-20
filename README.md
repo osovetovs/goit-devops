@@ -1,70 +1,82 @@
-# Lesson 8–9 | Jenkins and Argo CD
+# Universal Terraform Database Module
 
-Automated CI/CD for Django on Amazon EKS.
+Supports RDS PostgreSQL, MySQL, Aurora PostgreSQL and Aurora MySQL.
 
-## Architecture
+## Usage
 
-```mermaid
-flowchart TD
-    GitHub --> Jenkins
-    Jenkins --> Kaniko
-    Kaniko --> ECR
-    Jenkins --> GitOps
-    GitOps --> ArgoCD
-    ArgoCD --> Helm
-    Helm --> EKS
-    ECR --> EKS
-    EKS --> PostgreSQL
-```
+    module "rds" {
+      source = "./modules/rds"
+      use_aurora = false
+      engine = "postgres"
+      instance_class = null
+      engine_version = null
+      multi_az = false
+      vpc_id = module.vpc.vpc_id
+      subnet_ids = module.vpc.private_subnet_ids
+      allowed_security_group_id = module.eks.cluster_security_group_id
+    }
+
+## Variables
+
+| Variable | Default | Description |
+|---|---|---|
+| name | goit-db | Resource identifier |
+| use_aurora | false | Enable Aurora cluster |
+| engine | postgres | PostgreSQL or MySQL |
+| engine_version | null | AWS default version |
+| instance_class | null | Automatic instance selection |
+| multi_az | false | Multi-AZ or Aurora replica |
+| allocated_storage | 20 | Storage in GiB |
+| db_name | goitdb | Database name |
+| username | goitadmin | Master username |
+| vpc_id | Required | Target VPC |
+| subnet_ids | Required | Private subnets across AZs |
+| allowed_security_group_id | Required | Authorized clients |
+| backup_retention_period | 7 | Backup retention days |
+| deletion_protection | true | Prevent accidental deletion |
+| tags | {} | Additional AWS tags |
+
+## Configuration
+
+Set use_aurora to true for Aurora or false for standard RDS.
+Set engine to postgres or mysql.
+Set engine_version and instance_class to compatible AWS values.
+
+Automatic instance selection uses db.t3.micro for RDS
+and db.r6g.large for Aurora.
 
 ## Deployment
 
-Requires AWS CLI, Terraform, kubectl, Helm and the existing lesson-7 backend.
+Requires AWS credentials, Terraform, the existing S3 backend
+and admin_cidr configuration.
 
-```bash
-terraform init
-terraform validate
-terraform plan
-terraform apply
-aws eks update-kubeconfig --name goit-devops-eks --region us-east-2
-```
+    terraform init
+    terraform validate
+    terraform plan -var="use_aurora=false" -var="db_engine=postgres"
+    terraform plan -var="use_aurora=true" -var="db_engine=mysql"
+    terraform apply
 
-## Jenkins
+Review the plan before applying. Changing engines may require
+resource replacement and data migration.
 
-```bash
-kubectl port-forward svc/jenkins 8080:8080 -n jenkins
-```
+## Security
 
-Open http://localhost:8080 and run goit-django-pipeline.
-Check Console Output for SUCCESS.
+- Private subnets and restricted security groups
+- Encrypted storage
+- AWS Secrets Manager credentials
+- Automated backups and final snapshots
+- Engine-specific parameter groups
 
-Job configuration: jenkins/job.xml
-Pipeline: Django/Jenkinsfile
+## Validation
 
-Jenkins uses Kubernetes agents, Kaniko, AWS Pod Identity and the gitops-ssh Kubernetes Secret.
-
-## Argo CD
-
-```bash
-kubectl port-forward svc/argocd-server 8081:443 -n argocd
-kubectl get applications -n argocd
-```
-
-Open https://localhost:8081 and verify django-app is Synced and Healthy.
-
-GitOps repository: https://github.com/osovetovs/goit-devops-gitops
-
-Jenkins updates the image tag on main. Argo CD automatically synchronizes the Helm chart.
-
-## Verified results
-
-- Jenkins build #1 successful
-- ECR image build-1-af3ad841
-- Argo CD Synced and Healthy
-- Django HTTP 200
-- PostgreSQL connected
-- HPA 2–6 replicas at 70% CPU
+All four configurations passed Terraform planning.
+Standard RDS requires 5 resources and Aurora requires 7.
+Database instances were not provisioned during testing.
 
 ## Cleanup
 
-Remove application resources before destroying EKS. Preserve the shared Terraform backend or migrate state locally before destroying backend resources.
+Disable deletion protection before removal.
+
+    terraform destroy -target=module.rds
+
+Review retained snapshots and preserve the shared backend.

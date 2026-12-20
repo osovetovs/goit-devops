@@ -143,3 +143,24 @@ output "argocd_url" {
 output "argocd_status" {
   value = module.argo_cd.status
 }
+
+output "database_endpoint" {
+  value = module.rds.endpoint
+}
+
+output "database_engine" {
+  value = module.rds.engine
+}
+
+output "database_port" {
+  value = module.rds.port
+}
+
+output "database_reader_endpoint" {
+  value = module.rds.reader_endpoint
+}
+
+output "database_secret_arn" {
+  value     = module.rds.master_secret_arn
+  sensitive = true
+}

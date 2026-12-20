@@ -118,3 +118,35 @@ module "argo_cd" {
 
   depends_on = [module.eks]
 }
+
+variable "use_aurora" {
+  description = "Enable Aurora instead of standard RDS"
+  type        = bool
+  default     = false
+}
+
+variable "db_engine" {
+  description = "Database engine"
+  type        = string
+  default     = "postgres"
+}
+
+module "rds" {
+  source = "./modules/rds"
+
+  name       = "goit-db"
+  use_aurora = var.use_aurora
+  engine     = var.db_engine
+  multi_az   = false
+
+  vpc_id                    = module.vpc.vpc_id
+  subnet_ids                = module.vpc.private_subnet_ids
+  allowed_security_group_id = module.eks.cluster_security_group_id
+
+  deletion_protection = false
+
+  tags = {
+    Project = "GoIT-DevOps"
+    Lesson  = "DB-Module"
+  }
+}

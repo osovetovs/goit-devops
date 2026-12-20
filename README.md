@@ -1,122 +1,115 @@
-# AWS Infrastructure as Code with Terraform
+# Kubernetes Deployment with Terraform and Helm
 
-**GoIT DevOps | Lesson 5**
+**GoIT DevOps | Lesson 7**
 
 Author: Oleg Sovetovs
 
 ## Overview
 
-This project provisions AWS infrastructure using reusable Terraform
-modules. It implements centralized state storage, network segmentation,
-outbound internet connectivity and a private Docker image registry.
+This project deploys a containerized Django application to Amazon
+Elastic Kubernetes Service (EKS) using Terraform, Docker and Helm.
 
-The infrastructure was deployed and verified in the AWS US East
-(Ohio) region, `us-east-2`.
+It extends the infrastructure provisioned in Lesson 5 and reuses
+the Django application developed in Lesson 4.
+
+The deployment includes a private container registry, automated
+database migrations, Kubernetes health probes, external application
+access and CPU-based horizontal pod autoscaling.
 
 ## Architecture
 
 ```mermaid
 flowchart TD
-    TF[Terraform] --> S3[S3 Remote State]
-    TF --> DDB[DynamoDB State Locking]
-    TF --> VPC[VPC 10.0.0.0/16]
-    TF --> ECR[Private ECR Repository]
-
-    VPC --> PUB[3 Public Subnets]
-    VPC --> PRIV[3 Private Subnets]
-
-    PUB --> PRT[Public Route Table]
-    PRT --> IGW[Internet Gateway]
-    IGW --> NET[Internet]
-
-    PRIV --> RRT[Private Route Table]
-    RRT --> NAT[NAT Gateway]
-    NAT --> IGW
-
-    ECR --> SCAN[Image Scanning]
+    User[Client] --> LB[AWS Load Balancer]
+    LB --> Service[Kubernetes Service]
+    Service --> App[Django Deployment]
+    App --> Pods[2 to 6 Django Pods]
+    Pods --> DB[PostgreSQL]
+    Metrics[Metrics Server] --> HPA[Horizontal Pod Autoscaler]
+    HPA --> App
+    Config[ConfigMap] --> Pods
+    Secrets[Kubernetes Secrets] --> Pods
+    ECR[Amazon ECR] --> App
 ```
 
-## Project structure
+## Infrastructure
+
+| Component | Configuration |
+|---|---|
+| AWS Region | us-east-2 |
+| Kubernetes | 1.37 |
+| Terraform | 1.14.8 |
+| AWS provider | 6.75.0 |
+| Helm | 4.3.3 |
+| kubectl | 1.37.4 |
+| Worker nodes | 2 x t3.small |
+| Node AMI | Amazon Linux 2023 |
+| VPC | 10.0.0.0/16 |
+| Public subnets | 3 |
+| Private subnets | 3 |
+| Container registry | Amazon ECR |
+| Application | Django 6.1.4 |
+| Application server | Gunicorn |
+| Database | PostgreSQL 17 |
+| Autoscaling | 2–6 replicas |
+| CPU target | 70% |
+
+## Repository structure
 
 ```text
-goit-devops/
+.
 ├── main.tf
 ├── backend.tf
 ├── outputs.tf
-├── .gitignore
 ├── .terraform.lock.hcl
+├── .gitignore
 ├── README.md
-└── modules/
-    ├── s3-backend/
-    │   ├── s3.tf
-    │   ├── dynamodb.tf
-    │   ├── variables.tf
-    │   └── outputs.tf
-    ├── vpc/
-    │   ├── vpc.tf
-    │   ├── routes.tf
-    │   ├── variables.tf
-    │   └── outputs.tf
-    └── ecr/
-        ├── ecr.tf
-        ├── variables.tf
-        └── outputs.tf
+├── modules/
+│   ├── s3-backend/
+│   ├── vpc/
+│   ├── ecr/
+│   └── eks/
+│       ├── eks.tf
+│       ├── variables.tf
+│       └── outputs.tf
+├── charts/
+│   └── django-app/
+│       ├── Chart.yaml
+│       ├── values.yaml
+│       └── templates/
+│           ├── deployment.yaml
+│           ├── service.yaml
+│           ├── configmap.yaml
+│           ├── hpa.yaml
+│           ├── postgres.yaml
+│           ├── migration.yaml
+│           └── ingress.yaml
+└── Django/
+    ├── config/
+    ├── Dockerfile
+    ├── docker-compose.yml
+    ├── manage.py
+    ├── nginx/
+    └── requirements.txt
 ```
-
-## Requirements
-
-- Terraform 1.14.8 or a compatible release supporting DynamoDB locking
-- AWS CLI v2
-- AWS provider 6.x
-- Authenticated AWS credentials
-- Permissions to manage S3, DynamoDB, VPC and ECR resources
-- Bash-compatible terminal
 
 ## Terraform modules
 
-### 1. S3 Backend
+### S3 Backend
 
-The `s3-backend` module creates centralized storage for Terraform
-state files and a DynamoDB table for state locking.
+Provides centralized Terraform state storage.
 
-Features:
-
-- S3 bucket with a unique account-based name
-- Bucket versioning
-- AES256 server-side encryption
+- S3 bucket versioning
+- AES256 encryption
 - Public access blocking
-- DynamoDB on-demand billing
-- String partition key named `LockID`
-- State locking to prevent concurrent state modifications
+- DynamoDB state locking
 
-| Parameter | Description |
-|---|---|
-| bucket_name | Unique S3 bucket name |
-| table_name | DynamoDB state locking table |
+DynamoDB locking is retained for compatibility with the
+course requirements.
 
-The module exports the bucket name, URL, ARN and DynamoDB table details.
+### VPC
 
-DynamoDB-based state locking is deprecated by HashiCorp but is
-implemented here to meet the assignment requirements.
-
-### 2. VPC
-
-The `vpc` module provisions an isolated AWS network distributed
-across three Availability Zones.
-
-| Setting | Value |
-|---|---|
-| VPC name | lesson-5-vpc |
-| CIDR | 10.0.0.0/16 |
-| Region | us-east-2 |
-| Public subnets | 3 |
-| Private subnets | 3 |
-| Internet Gateways | 1 |
-| NAT Gateways | 1 |
-| Elastic IP addresses | 1 |
-| Custom route tables | 2 |
-
-#### Subnet allocation
+Reuses the Lesson 5 network architecture.
 
 | Availability Zone | Public subnet | Private subnet |
 |---|---|---|
@@ -124,62 +117,125 @@ across three Availability Zones.
 | us-east-2b | 10.0.2.0/24 | 10.0.5.0/24 |
 | us-east-2c | 10.0.3.0/24 | 10.0.6.0/24 |
 
-#### Routing
+The public route table connects to an Internet Gateway.
+Private worker nodes access external services through a shared
+NAT Gateway.
 
-Public subnets use an Internet Gateway for internet connectivity.
+### ECR
 
-Private subnets use a shared NAT Gateway located in the first
-public subnet. This enables outbound IPv4 internet access without
-assigning public IP addresses to private instances.
+The private repository stores the Django Docker image.
 
-| Route table | Destination | Target |
-|---|---|---|
-| Public | 0.0.0.0/0 | Internet Gateway |
-| Private | 0.0.0.0/0 | NAT Gateway |
-| Both | 10.0.0.0/16 | Local VPC |
+- Repository name `lesson-5-ecr`
+- Image tag `lesson-7-v1`
+- Image scanning on push enabled
+- AES256 encryption
+- Repository access policy
+- IAM-based image pull permissions
 
-A single NAT Gateway reduces development costs. Production
-deployments should evaluate one NAT Gateway per Availability Zone
-for higher availability.
+The image upload was verified through AWS CLI.
+Vulnerability scan findings were unavailable during verification.
 
-DNS support and DNS hostnames are enabled. Subnets include
-Kubernetes load balancer discovery tags.
+### EKS
 
-The module exports the VPC ID, subnet IDs, gateway IDs,
-NAT public IP and route table IDs.
+The EKS module provisions:
 
-### 3. ECR
+- Kubernetes control plane
+- Managed EC2 worker node group
+- Cluster and worker node IAM roles
+- Required IAM policy attachments
+- Private worker networking
+- Restricted public Kubernetes API access
+- Metrics Server add-on
 
-The `ecr` module creates a private Amazon Elastic Container
-Registry repository for Docker images.
+The EKS API endpoint permits public access from the configured
+administrator IPv4 address using a /32 CIDR block.
 
-| Setting | Value |
+## Helm chart
+
+| Template | Purpose |
 |---|---|
-| Repository name | lesson-5-ecr |
-| Visibility | Private |
-| Scan on push | Enabled |
-| Encryption | AES256 |
-| Tag mutability | MUTABLE |
-| Force deletion | Disabled |
+| deployment.yaml | Django application deployment |
+| service.yaml | External LoadBalancer service |
+| configmap.yaml | Application environment variables |
+| hpa.yaml | Horizontal Pod Autoscaler |
+| postgres.yaml | Internal PostgreSQL database |
+| migration.yaml | Django database migrations |
+| ingress.yaml | Optional Ingress and TLS |
 
-The repository policy delegates image pull permissions to the
-current AWS account. IAM permissions determine which identities
-can use those permissions.
+### Configuration management
 
-The module exports the repository URL, ARN, name and registry ID.
+The Django Deployment consumes its ConfigMap through `envFrom`.
+
+Non-sensitive configuration includes:
+
+- DJANGO_DEBUG
+- DJANGO_ALLOWED_HOSTS
+- POSTGRES_DB
+- POSTGRES_USER
+- POSTGRES_HOST
+- POSTGRES_PORT
+
+Sensitive values are supplied through a Kubernetes Secret named
+`django-secrets`.
+
+- DJANGO_SECRET_KEY
+- POSTGRES_PASSWORD
+
+The Secret is created separately and excluded from Git.
+
+### Resource allocation
+
+| Resource | Request | Limit |
+|---|---:|---:|
+| Django CPU | 100m | 500m |
+| Django memory | 128Mi | 384Mi |
+| PostgreSQL CPU | 100m | 500m |
+| PostgreSQL memory | 128Mi | 384Mi |
+
+### Horizontal Pod Autoscaling
+
+The HPA uses the Kubernetes autoscaling/v2 API and CPU metrics
+provided by Metrics Server.
+
+| Parameter | Value |
+|---|---:|
+| Minimum replicas | 2 |
+| Maximum replicas | 6 |
+| CPU utilization target | 70% |
+| Scale-up stabilization | 0 seconds |
+| Scale-down stabilization | 120 seconds |
+
+CPU utilization is calculated relative to requested CPU resources.
+
+### Health endpoints
+
+| Endpoint | Purpose |
+|---|---|
+| `/` | Application dashboard |
+| `/health/` | Application liveness |
+| `/ready/` | PostgreSQL connectivity and readiness |
+
+## Prerequisites
+
+- Terraform
+- AWS CLI v2
+- Docker
+- kubectl
+- Helm
+- Python 3
+- AWS credentials with appropriate permissions
+- Existing Lesson 5 Terraform backend for a continuing deployment
 
 ## Deployment instructions
 
 ### 1. Clone the repository
 
 ```bash
-git clone --branch lesson-5 https://github.com/osovetovs/goit-devops.git
+git clone --branch lesson-7 https://github.com/osovetovs/goit-devops.git
 cd goit-devops
 ```
 
-### 2. Configure AWS authentication
-
-Use an authenticated AWS profile with the necessary permissions.
+### 2. Configure AWS credentials
 
 ```bash
 export AWS_PROFILE=your-profile
@@ -188,16 +244,30 @@ export AWS_REGION=us-east-2
 aws sts get-caller-identity
 ```
 
-Replace `your-profile` with an existing AWS CLI profile.
+Replace `your-profile` with an authenticated AWS CLI profile.
 
-Do not commit credentials or access keys.
+### 3. Configure administrator access
 
-### 3. Bootstrap the backend
+```bash
+PUBLIC_IP=$(curl -4fsS https://checkip.amazonaws.com)
 
-The S3 bucket and DynamoDB table must exist before Terraform
-can initialize the remote backend.
+printf 'admin_cidr = "%s/32"\n' "$PUBLIC_IP" > terraform.tfvars
+```
 
-For a fresh deployment, temporarily disable the remote backend.
+The variable file is excluded from version control.
+
+### 4. Initialize Terraform
+
+For an existing Lesson 5 backend in the same AWS account:
+
+```bash
+terraform init
+terraform fmt -check -recursive
+terraform validate
+```
+
+For a fresh deployment in another account, bootstrap the backend
+before initializing remote state.
 
 ```bash
 mv backend.tf backend.tf.disabled
@@ -205,22 +275,10 @@ mv backend.tf backend.tf.disabled
 terraform init
 
 terraform plan -target=module.s3_backend -out=bootstrap.tfplan
-
 terraform apply bootstrap.tfplan
 
-terraform output
-```
-
-Retrieve the generated bucket name.
-
-```bash
 BUCKET_NAME=$(terraform output -raw s3_bucket_name)
-```
 
-Restore the backend configuration and replace the bucket name
-with the bucket created in the current AWS account.
-
-```bash
 mv backend.tf.disabled backend.tf
 
 sed -i -E \
@@ -231,221 +289,288 @@ terraform fmt
 terraform init -migrate-state
 ```
 
-Enter `yes` when prompted to migrate the local state to S3.
+Confirm state migration when prompted.
 
-The bootstrap target is only required when creating the backend
-for the first time.
+The Lesson 5 and Lesson 7 configurations share the same backend.
+Avoid applying the older branch while Lesson 7 resources exist.
 
-### 4. Initialize Terraform
-
-For subsequent deployments with an existing backend:
+### 5. Deploy infrastructure
 
 ```bash
-terraform init
-```
-
-### 5. Validate configuration
-
-```bash
-terraform fmt -check -recursive
-terraform validate
-```
-
-### 6. Review the execution plan
-
-```bash
-terraform plan
-```
-
-Alternatively, save the execution plan for deployment.
-
-```bash
-terraform plan -out=infrastructure.tfplan
-```
-
-### 7. Deploy infrastructure
-
-```bash
-terraform apply infrastructure.tfplan
-```
-
-Interactive deployment is also supported.
-
-```bash
-terraform apply
-```
-
-Review the proposed changes before approving an interactive deployment.
-
-### 8. Inspect deployed resources
-
-```bash
+terraform plan -out=eks.tfplan
+terraform apply eks.tfplan
 terraform output
-terraform state list
 ```
 
-## Verification
-
-### Verify VPC
+### 6. Configure Kubernetes access
 
 ```bash
-aws ec2 describe-vpcs \
-  --vpc-ids "$(terraform output -raw vpc_id)"
+aws eks update-kubeconfig \
+  --region us-east-2 \
+  --name goit-devops-eks
+
+kubectl get nodes
+kubectl get pods -n kube-system
+kubectl top nodes
 ```
 
-### Verify subnets
+### 7. Build and upload the Docker image
 
 ```bash
-aws ec2 describe-subnets \
-  --filters "Name=vpc-id,Values=$(terraform output -raw vpc_id)"
+ECR_URL=$(terraform output -raw ecr_repository_url)
+REGISTRY="${ECR_URL%%/*}"
+
+aws ecr get-login-password --region us-east-2 \
+  | docker login --username AWS --password-stdin "$REGISTRY"
+
+docker build --platform linux/amd64 \
+  -t goit-django:lesson-7 ./Django
+
+docker tag goit-django:lesson-7 "$ECR_URL:lesson-7-v1"
+
+docker push "$ECR_URL:lesson-7-v1"
+
+docker logout "$REGISTRY"
 ```
 
-### Verify NAT Gateway
+Ensure that the local user has Docker access or run Docker
+commands with the required privileges.
+
+Verify the image:
 
 ```bash
-aws ec2 describe-nat-gateways \
-  --nat-gateway-ids "$(terraform output -raw nat_gateway_id)"
+aws ecr describe-images \
+  --repository-name lesson-5-ecr \
+  --image-ids imageTag=lesson-7-v1
 ```
 
-### Verify ECR
+### 8. Create namespace and secrets
 
 ```bash
-aws ecr describe-repositories \
-  --repository-names "$(terraform output -raw ecr_repository_name)"
+kubectl create namespace django \
+  --dry-run=client -o yaml | kubectl apply -f -
 ```
 
-### Verify remote state
+Create the application credentials once.
 
 ```bash
-aws s3api get-bucket-versioning \
-  --bucket "$(terraform output -raw s3_bucket_name)"
+python3 - <<'PY' | kubectl create -f -
+import json
+import secrets
 
-aws dynamodb describe-table \
-  --table-name "$(terraform output -raw dynamodb_table_name)"
+print(json.dumps({
+    "apiVersion": "v1",
+    "kind": "Secret",
+    "metadata": {
+        "name": "django-secrets",
+        "namespace": "django"
+    },
+    "type": "Opaque",
+    "stringData": {
+        "DJANGO_SECRET_KEY": secrets.token_urlsafe(64),
+        "POSTGRES_PASSWORD": secrets.token_urlsafe(32)
+    }
+}))
+PY
 ```
 
-### Detect configuration drift
+Preserve existing credentials during subsequent deployments.
+
+### 9. Validate and deploy Helm chart
 
 ```bash
-terraform plan
+helm lint charts/django-app
+
+helm template django-app charts/django-app \
+  --namespace django
+
+ECR_URL=$(terraform output -raw ecr_repository_url)
+
+helm upgrade --install django-app charts/django-app \
+  --namespace django \
+  --set-string image.repository="$ECR_URL" \
+  --wait \
+  --wait-for-jobs \
+  --timeout 12m
 ```
 
-Expected output after successful deployment:
-
-```text
-No changes. Your infrastructure matches the configuration.
-```
-
-## Deployment test results
-
-The infrastructure was deployed to AWS and verified using
-Terraform and AWS CLI.
-
-| Resource | Quantity | Verification |
-|---|---:|---|
-| S3 bucket | 1 | Passed |
-| S3 versioning configuration | 1 | Passed |
-| S3 encryption configuration | 1 | Passed |
-| S3 public access block | 1 | Passed |
-| DynamoDB table | 1 | Passed |
-| VPC | 1 | Passed |
-| Subnets | 6 | Passed |
-| Internet Gateway | 1 | Passed |
-| NAT Gateway | 1 | Passed |
-| Elastic IP | 1 | Passed |
-| Custom route tables | 2 | Passed |
-| Route table associations | 6 | Passed |
-| ECR repository | 1 | Passed |
-| ECR repository policy | 1 | Passed |
-| **Total managed resources** | **25** | **Passed** |
-
-Terraform configuration validation succeeded.
-The post-deployment execution plan reported no infrastructure drift.
-
-## Infrastructure cleanup
-
-AWS NAT Gateways and public IPv4 addresses incur usage charges.
-Remove unused infrastructure after testing.
-
-### Remove application infrastructure
-
-To retain the remote backend while removing the networking and
-registry resources:
+### 10. Verify application deployment
 
 ```bash
-terraform destroy -target=module.vpc -target=module.ecr
+helm list -n django
+
+kubectl get all -n django
+
+kubectl get configmap django-app-config -n django
+
+kubectl get hpa -n django
+
+kubectl top pods -n django
+
+kubectl exec -n django deployment/django-app -- \
+  python manage.py migrate --check
 ```
 
-Review the plan and confirm that only the intended resources
-are scheduled for deletion.
-
-The ECR repository must be empty before deletion because
-force deletion is disabled.
-
-### Remove the complete infrastructure
-
-Before deleting the backend, migrate Terraform state back
-to local storage.
+Retrieve the AWS LoadBalancer hostname.
 
 ```bash
-mv backend.tf backend.tf.disabled
+LB_HOST=$(kubectl get service django-app \
+  -n django \
+  -o jsonpath='{.status.loadBalancer.ingress[0].hostname}')
 
-terraform init -migrate-state
+echo "http://$LB_HOST"
+
+curl -fsS "http://$LB_HOST/health/"
+curl -fsS "http://$LB_HOST/ready/"
 ```
 
-Confirm the state migration and verify that the local state
-contains all remaining managed resources.
+## Autoscaling verification
+
+The application was tested using an internal Kubernetes Job
+with six concurrent HTTP workers for 120 seconds.
+
+The test generated requests against the internal `/health/`
+endpoint while monitoring HPA and pod utilization.
+
+Run the following commands during load testing:
 
 ```bash
-terraform state list
+kubectl get hpa -n django --watch
+kubectl top pods -n django
+kubectl describe hpa django-app -n django
+kubectl get deployment django-app -n django
 ```
 
-Keep a secure local backup of the state.
+### Recorded test results
 
-The S3 bucket uses versioning. Before deleting the bucket,
-remove all object versions and delete markers belonging to this
-dedicated Terraform backend. Verify the local state first and
-confirm that no other project relies on this bucket.
+| Metric | Result |
+|---|---:|
+| Successful HTTP requests | 30,083 |
+| Failed HTTP requests | 0 |
+| HTTP success rate | 100% |
+| Initial ready replicas | 2 |
+| Intermediate ready replicas | 4 |
+| Maximum ready replicas | 6 |
+| Peak CPU utilization relative to requests | 198% |
+| Configured CPU threshold | 70% |
 
-Then execute:
+The HPA increased the deployment from two to four replicas
+and subsequently from four to six replicas.
+
+All six application replicas reached the Ready state.
+
+CPU utilization decreased to approximately 1–2% after the
+load test. The HPA entered its scale-down stabilization period.
+
+The temporary load generator was deleted after testing.
+
+## Deployment verification results
+
+| Component | Result |
+|---|---|
+| Terraform validation | Passed |
+| Terraform deployment | Passed |
+| Infrastructure drift check | Passed |
+| EKS cluster | ACTIVE |
+| Worker nodes | 2 Ready |
+| Metrics Server | ACTIVE |
+| Docker image upload | Passed |
+| Helm chart lint | Passed |
+| ConfigMap injection | Passed |
+| PostgreSQL connectivity | Passed |
+| Database migrations | Completed |
+| Public LoadBalancer | HTTP 200 |
+| Application readiness | READY |
+| Automatic scale-up | Verified |
+
+## Optional Ingress and TLS
+
+The Helm chart supports configurable Ingress and TLS.
+
+```yaml
+ingress:
+  enabled: true
+  className: nginx
+  host: app.example.com
+  path: /
+  pathType: Prefix
+  tls: true
+  clusterIssuer: letsencrypt-prod
+```
+
+This requires a compatible Ingress controller, DNS configuration,
+cert-manager and a configured ClusterIssuer.
+
+Add the selected domain to DJANGO_ALLOWED_HOSTS.
+
+Ingress and TLS templates were rendered and validated locally.
+The optional domain-based deployment was not enabled.
+
+## Security considerations
+
+- Restricted Kubernetes API endpoint access.
+- Private worker node networking.
+- IAM-based access to ECR.
+- Non-root Django container.
+- Disabled privilege escalation for Django.
+- Dropped Linux capabilities for Django.
+- Kubernetes Secrets for sensitive configuration.
+- Separate ConfigMap for non-sensitive settings.
+- Encrypted and versioned Terraform state.
+- Terraform credentials and local variable files excluded from Git.
+
+## Limitations
+
+PostgreSQL uses temporary emptyDir storage for this laboratory
+deployment. Replacing its pod removes the database contents.
+
+Persistent storage or an external managed database is required
+for production use.
+
+A single NAT Gateway is used to reduce laboratory expenses.
+
+The public demonstration endpoint uses HTTP.
+TLS requires the optional Ingress configuration.
+
+## Cleanup
+
+Remove application resources before deleting EKS so AWS can
+release the external LoadBalancer.
+
+```bash
+helm uninstall django-app -n django --wait
+kubectl get services -n django
+kubectl delete namespace django
+```
+
+Verify that the external AWS LoadBalancer has been removed.
+
+To remove the EKS deployment and billable NAT resources while
+preserving the reusable Lesson 5 infrastructure:
+
+```bash
+terraform destroy \
+  -target=module.eks \
+  -target=module.vpc.aws_route_table_association.private \
+  -target=module.vpc.aws_route_table.private \
+  -target=module.vpc.aws_nat_gateway.main \
+  -target=module.vpc.aws_eip.nat
+```
+
+Review the destruction plan before confirming.
+
+A subsequent full Terraform apply recreates these resources.
+
+For complete infrastructure removal, first migrate remote state
+to local storage, back up the state, empty the ECR repository,
+and remove all versions and delete markers from the dedicated
+S3 state bucket after verifying the migration.
+
+Then review and execute:
 
 ```bash
 terraform destroy
 ```
 
-Review the destruction plan before confirming.
-
-After successful cleanup, restore the backend configuration
-for future deployments.
-
-```bash
-mv backend.tf.disabled backend.tf
-```
-
-A new deployment after complete removal requires the bootstrap
-procedure described above.
-
-## Security considerations
-
-- AWS credentials are managed outside the repository.
-- Terraform state is encrypted in S3.
-- Public access to the state bucket is blocked.
-- State versioning protects against accidental state replacement.
-- DynamoDB provides state locking.
-- Private subnets do not automatically assign public IP addresses.
-- ECR image scanning is enabled.
-- Terraform state files and saved execution plans are excluded
-  from version control.
-- The Terraform provider dependency lock file is committed
-  for reproducible provider installation.
-
-## Technology stack
-
-- Terraform
-- Amazon Web Services
-- Amazon S3
-- Amazon DynamoDB
-- Amazon VPC
-- Amazon ECR
-- AWS CLI
-- Git and GitHub
+Never delete the remote backend while it is still being used
+to manage the active Terraform state.

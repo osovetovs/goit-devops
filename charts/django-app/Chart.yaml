@@ -1,0 +1,8 @@
+apiVersion: v2
+name: django-app
+description: GoIT DevOps Kubernetes deployment for Django and PostgreSQL
+type: application
+version: 1.0.0
+appVersion: "lesson-7-v1"
+maintainers:
+  - name: Oleg Sovetovs

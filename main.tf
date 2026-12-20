@@ -62,3 +62,27 @@ module "ecr" {
   ecr_name     = "lesson-5-ecr"
   scan_on_push = true
 }
+
+variable "admin_cidr" {
+  description = "Administrator public IPv4 address in CIDR format"
+  type        = string
+}
+
+module "eks" {
+  source = "./modules/eks"
+
+  cluster_name       = "goit-devops-eks"
+  cluster_version    = "1.37"
+  private_subnet_ids = module.vpc.private_subnet_ids
+  allowed_cidr       = var.admin_cidr
+
+  instance_types = ["t3.small"]
+
+  desired_size = 2
+  min_size     = 2
+  max_size     = 3
+
+  depends_on = [
+    module.vpc
+  ]
+}

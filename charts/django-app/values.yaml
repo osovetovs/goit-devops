@@ -1,0 +1,56 @@
+replicaCount: 2
+
+image:
+  repository: 062534562399.dkr.ecr.us-east-2.amazonaws.com/lesson-5-ecr
+  tag: "lesson-7-v1"
+  pullPolicy: IfNotPresent
+
+service:
+  type: LoadBalancer
+  port: 80
+  targetPort: 8000
+
+config:
+  DJANGO_DEBUG: "False"
+  DJANGO_ALLOWED_HOSTS: "localhost,127.0.0.1,django-app,.us-east-2.elb.amazonaws.com"
+  POSTGRES_DB: "goit_db"
+  POSTGRES_USER: "goit_user"
+  POSTGRES_HOST: "postgres"
+  POSTGRES_PORT: "5432"
+
+existingSecret: django-secrets
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 128Mi
+  limits:
+    cpu: 500m
+    memory: 384Mi
+
+autoscaling:
+  enabled: true
+  minReplicas: 2
+  maxReplicas: 6
+  targetCPUUtilizationPercentage: 70
+
+postgres:
+  enabled: true
+  image: postgres:17-alpine
+  port: 5432
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 384Mi
+
+ingress:
+  enabled: false
+  className: nginx
+  host: ""
+  path: /
+  pathType: Prefix
+  tls: false
+  clusterIssuer: letsencrypt-prod

@@ -1,0 +1,213 @@
+pipeline {
+    agent {
+        kubernetes {
+            yaml '''
+apiVersion: v1
+kind: Pod
+spec:
+  serviceAccountName: jenkins-agent
+  restartPolicy: Never
+
+  nodeSelector:
+    workload: cicd
+
+  initContainers:
+    - name: ecr-login
+      image: public.ecr.aws/aws-cli/aws-cli:latest
+      command:
+        - /bin/sh
+        - -ec
+        - |
+          TOKEN=$(aws ecr get-authorization-token \
+            --region us-east-2 \
+            --query 'authorizationData[0].authorizationToken' \
+            --output text)
+
+          test -n "$TOKEN"
+
+          printf '{"auths":{"062534562399.dkr.ecr.us-east-2.amazonaws.com":{"auth":"%s"}}}' "$TOKEN" > /docker-config/config.json
+
+          echo "ECR authentication successful."
+      volumeMounts:
+        - name: docker-config
+          mountPath: /docker-config
+
+  containers:
+    - name: kaniko
+      image: ghcr.io/osscontainertools/kaniko:debug
+      command:
+        - /busybox/cat
+      tty: true
+      resources:
+        requests:
+          cpu: 200m
+          memory: 256Mi
+        limits:
+          cpu: "1"
+          memory: 1536Mi
+      volumeMounts:
+        - name: docker-config
+          mountPath: /kaniko/.docker
+          readOnly: true
+
+    - name: git
+      image: alpine/git:latest
+      command:
+        - cat
+      tty: true
+      resources:
+        requests:
+          cpu: 50m
+          memory: 64Mi
+        limits:
+          cpu: 300m
+          memory: 256Mi
+      volumeMounts:
+        - name: gitops-ssh
+          mountPath: /gitops-ssh
+          readOnly: true
+
+  volumes:
+    - name: docker-config
+      emptyDir:
+        medium: Memory
+
+    - name: gitops-ssh
+      secret:
+        secretName: gitops-ssh
+        defaultMode: 0400
+'''
+        }
+    }
+
+    options {
+        disableConcurrentBuilds()
+        skipDefaultCheckout(true)
+        timeout(time: 20, unit: 'MINUTES')
+        buildDiscarder(logRotator(numToKeepStr: '10'))
+    }
+
+    triggers {
+        pollSCM('H/2 * * * *')
+    }
+
+    environment {
+        AWS_REGION = 'us-east-2'
+        ECR_REPOSITORY = '062534562399.dkr.ecr.us-east-2.amazonaws.com/lesson-5-ecr'
+        GITOPS_REPO = 'git@github.com:osovetovs/goit-devops-gitops.git'
+        GITOPS_BRANCH = 'main'
+        VALUES_FILE = 'charts/django-app/values.yaml'
+    }
+
+    stages {
+        stage('Checkout') {
+            steps {
+                script {
+                    def scmVars = checkout scm
+
+                    env.IMAGE_TAG = "build-${env.BUILD_NUMBER}-${scmVars.GIT_COMMIT.take(8)}"
+
+                    echo "Image tag: ${env.IMAGE_TAG}"
+                }
+            }
+        }
+
+        stage('Validate Application') {
+            steps {
+                sh '''
+                    set -eu
+
+                    test -s Django/Dockerfile
+                    test -s Django/requirements.txt
+                    test -s Django/manage.py
+                    test -s Django/config/settings.py
+
+                    echo "Django application validated."
+                '''
+            }
+        }
+
+        stage('Build and Push to ECR') {
+            steps {
+                container(name: 'kaniko', shell: '/busybox/sh') {
+                    sh '''#!/busybox/sh
+                        set -eu
+
+                        /kaniko/executor \
+                          --context="dir://${WORKSPACE}/Django" \
+                          --dockerfile="${WORKSPACE}/Django/Dockerfile" \
+                          --destination="${ECR_REPOSITORY}:${IMAGE_TAG}" \
+                          --cache=false \
+                          --push-retry=3
+                    '''
+                }
+            }
+        }
+
+        stage('Update GitOps Repository') {
+            steps {
+                container('git') {
+                    sh '''
+                        set -eu
+
+                        mkdir -p /tmp/gitops-keys
+
+                        cp /gitops-ssh/ssh-privatekey /tmp/gitops-keys/id
+                        chmod 600 /tmp/gitops-keys/id
+
+                        trap 'rm -f /tmp/gitops-keys/id' EXIT
+
+                        export GIT_SSH_COMMAND="ssh -i /tmp/gitops-keys/id -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=/gitops-ssh/known_hosts"
+
+                        git clone --depth 1 \
+                          --branch "$GITOPS_BRANCH" \
+                          "$GITOPS_REPO" gitops
+
+                        cd gitops
+
+                        git config user.name "Jenkins CI"
+                        git config user.email "jenkins@goit-devops.local"
+
+                        test -f "$VALUES_FILE"
+
+                        test "$(grep -c '^  tag:' "$VALUES_FILE")" = "1"
+
+                        sed -i "s|^  tag:.*|  tag: \\"${IMAGE_TAG}\\"|" "$VALUES_FILE"
+
+                        grep -F "$IMAGE_TAG" "$VALUES_FILE"
+
+                        git diff --check
+                        git diff -- "$VALUES_FILE"
+
+                        git add "$VALUES_FILE"
+
+                        if ! git diff --cached --quiet; then
+                            git commit -m "Deploy Django image ${IMAGE_TAG}"
+                            git push origin HEAD:main
+                        fi
+
+                        echo "GitOps repository updated successfully."
+                    '''
+                }
+            }
+        }
+
+        stage('Deployment Summary') {
+            steps {
+                echo "Image published: ${env.ECR_REPOSITORY}:${env.IMAGE_TAG}"
+                echo "GitOps repository updated."
+                echo "Argo CD will automatically synchronize the application."
+            }
+        }
+    }
+
+    post {
+        success {
+            echo 'CI pipeline completed successfully.'
+        }
+
+        failure {
+            echo 'Pipeline failed. Review the failed stage.'
+        }
+    }
+}

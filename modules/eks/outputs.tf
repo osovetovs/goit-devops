@@ -43,3 +43,18 @@ output "node_role_arn" {
   description = "Worker node IAM role ARN"
   value       = aws_iam_role.nodes.arn
 }
+
+output "cicd_node_group_name" {
+  description = "CI/CD worker node group"
+  value       = aws_eks_node_group.cicd.node_group_name
+}
+
+output "ebs_csi_role_arn" {
+  description = "IAM role for the EBS CSI controller"
+  value       = aws_iam_role.ebs_csi.arn
+}
+
+output "ebs_csi_version" {
+  description = "Installed EBS CSI driver version"
+  value       = aws_eks_addon.ebs_csi.addon_version
+}

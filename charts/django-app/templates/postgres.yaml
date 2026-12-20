@@ -2,6 +2,8 @@
 apiVersion: apps/v1
 kind: Deployment
 metadata:
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
   name: {{ .Release.Name }}-postgres
   labels:
     app.kubernetes.io/name: postgres
@@ -63,6 +65,8 @@ spec:
 apiVersion: v1
 kind: Service
 metadata:
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
   name: postgres
 spec:
   type: ClusterIP

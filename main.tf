@@ -2,6 +2,14 @@ terraform {
   required_version = ">= 1.10.0, < 2.0.0"
 
   required_providers {
+    helm = {
+      source  = "hashicorp/helm"
+      version = "~> 3.0"
+    }
+    kubernetes = {
+      source  = "hashicorp/kubernetes"
+      version = "~> 2.38"
+    }
     aws = {
       source  = "hashicorp/aws"
       version = "~> 6.0"
@@ -85,4 +93,28 @@ module "eks" {
   depends_on = [
     module.vpc
   ]
+}
+
+module "jenkins" {
+  source = "./modules/jenkins"
+
+  namespace     = "jenkins"
+  chart_version = "5.15.19"
+  storage_class = kubernetes_storage_class_v1.jenkins_gp3.metadata[0].name
+
+  depends_on = [
+    module.eks,
+    aws_eks_pod_identity_association.jenkins_agent
+  ]
+}
+
+module "argo_cd" {
+  source = "./modules/argo_cd"
+
+  namespace       = "argocd"
+  chart_version   = "10.20.12"
+  repo_url        = "https://github.com/osovetovs/goit-devops-gitops.git"
+  target_revision = "main"
+
+  depends_on = [module.eks]
 }

@@ -112,3 +112,34 @@ output "configure_kubectl" {
   description = "Command to configure kubectl access"
   value       = "aws eks update-kubeconfig --region us-east-2 --name ${module.eks.cluster_name}"
 }
+
+output "jenkins_agent_role_arn" {
+  description = "IAM role used by Jenkins Kubernetes agents"
+  value       = aws_iam_role.jenkins_agent.arn
+}
+
+output "cicd_node_group_name" {
+  description = "CI/CD worker node group"
+  value       = module.eks.cicd_node_group_name
+}
+
+output "ebs_csi_driver_version" {
+  description = "Installed EBS CSI driver version"
+  value       = module.eks.ebs_csi_version
+}
+
+output "jenkins_url" {
+  value = module.jenkins.url
+}
+
+output "jenkins_status" {
+  value = module.jenkins.status
+}
+
+output "argocd_url" {
+  value = module.argo_cd.url
+}
+
+output "argocd_status" {
+  value = module.argo_cd.status
+}

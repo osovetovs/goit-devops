@@ -1,0 +1,16 @@
+repository:
+  name: goit-devops-gitops
+  url: https://github.com/osovetovs/goit-devops-gitops.git
+  revision: main
+
+application:
+  name: django-app
+  namespace: django
+  path: charts/django-app
+  project: default
+
+syncPolicy:
+  automated:
+    prune: true
+    selfHeal: true
+    allowEmpty: false

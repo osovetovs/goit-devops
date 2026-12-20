@@ -1,0 +1,57 @@
+controller:
+  serviceType: ClusterIP
+  numExecutors: 0
+  nodeSelector:
+    workload: cicd
+
+  resources:
+    requests:
+      cpu: "250m"
+      memory: "768Mi"
+    limits:
+      cpu: "1200m"
+      memory: "2048Mi"
+
+  javaOpts: "-Xms256m -Xmx1024m"
+
+  admin:
+    username: admin
+    createSecret: true
+
+  JCasC:
+    defaultConfig: true
+
+  sidecars:
+    configAutoReload:
+      enabled: true
+
+agent:
+  enabled: true
+  serviceAccount: jenkins-agent
+  nodeSelector:
+    workload: cicd
+
+  resources:
+    requests:
+      cpu: "100m"
+      memory: "128Mi"
+    limits:
+      cpu: "500m"
+      memory: "512Mi"
+
+persistence:
+  enabled: true
+  storageClass: jenkins-gp3
+  accessMode: ReadWriteOnce
+  size: "8Gi"
+
+serviceAccount:
+  create: true
+  name: jenkins
+
+serviceAccountAgent:
+  create: true
+  name: jenkins-agent
+
+rbac:
+  create: true
